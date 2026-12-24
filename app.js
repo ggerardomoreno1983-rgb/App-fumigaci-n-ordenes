@@ -11,6 +11,9 @@ const t=(es,en)=>appLanguage==='es'?es:en;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){return []}};
 const store=l=>{try{localStorage.setItem(KEY,JSON.stringify(l));return true}catch(e){alert(t('No se pudo guardar.','Could not save.'));return false}};
+const str=v=>String(v??'');
+function clean(d){const o={id:str(d.id),issuedAt:Number(d.issuedAt)||0};FIELDS.forEach(([k])=>o[k]=str(d[k]));o.variety=(Array.isArray(d.variety)?d.variety:[]).filter(v=>VARS.includes(v));o.products=[0,1,2,3,4].map(i=>{const p=(d.products||[])[i]||{};return{name:str(p.name),mix:str(p.mix),qty:str(p.qty)}});return o}
+function decode(text){const m=String(text).match(/VT1:([A-Za-z0-9+/=]+)/);if(!m)return null;try{const d=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1]),c=>c.charCodeAt(0))));return d&&d.id&&d.orchard?clean(d):null}catch(e){return null}}
 function button(label,fn,secondary){const b=document.createElement('button');b.type='button';b.textContent=label;if(secondary)b.className='secondary';b.onclick=fn;return b}
 function bar(...buttons){const d=document.createElement('div');d.className='actions';d.append(...buttons);panel.appendChild(d)}
 const back=()=>button(t('Volver a órdenes','Back to orders'),()=>show({name:'list'}),true);
@@ -20,22 +23,38 @@ function listOrders(){const list=load();if(!list.length)panel.insertAdjacentHTML
  list.forEach(o=>{const d=document.createElement('div');d.className='report';d.innerHTML='<div><strong>'+esc(o.orchard)+'</strong><small>'+esc(o.date)+(o.operator?' · '+esc(o.operator):'')+'</small></div>';const a=document.createElement('div');a.className='report-actions';a.appendChild(button(t('Abrir','Open'),()=>show({name:'detail',order:o})));d.appendChild(a);panel.appendChild(d)})}
 const panel=$('ordersPanel');let view={name:'list'};
 function show(v){view=v;render();window.scrollTo(0,0)}
+const encode=o=>'VT1:'+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))));
+const message=o=>t('ORDEN DE FUMIGACIÓN','SPRAY ORDER')+' - Verger Thompson\n\n'+lines(o).map(([a,b])=>a+': '+b).join('\n')+'\n\n'+t('Para abrirla en la app: copia TODO este mensaje, entra a Órdenes y toca “Recibir orden”.','To open it in the app: copy this WHOLE message, go to Orders and tap “Receive order”.')+'\n\n'+encode({...o,issuedAt:Date.now()});
+const whatsapp=o=>window.open('https://wa.me/?text='+encodeURIComponent(message(o)),'_blank');
 async function send(o){
- const f=new File([JSON.stringify({app:'Verger Thompson',type:'order',version:1,order:{...o,issuedAt:Date.now()}})],'Orden-'+(o.date||today())+'-'+o.orchard.replace(/[^a-z0-9_-]/gi,'_').slice(0,30)+'.vto',{type:'application/octet-stream'});
- if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
- const url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
- alert(t('Se descargó ','Downloaded ')+f.name+'.');
+ const text=message(o);
+ if(navigator.share){try{await navigator.share({text});return}catch(e){if(e.name==='AbortError')return}}
+ try{await navigator.clipboard.writeText(text);alert(t('Mensaje copiado. Pégalo donde quieras enviarlo.','Message copied. Paste it wherever you want to send it.'))}catch(e){whatsapp(o)}
 }
+function saveOrder(){
+ const o=view.order,n={id:o.id};FIELDS.forEach(([k])=>n[k]=$('or-'+k).value.trim());if(!n.orchard){alert(t('Escribe el nombre de la huerta.','Enter the orchard name.'));$('or-orchard').focus();return null}
+ n.variety=[...document.querySelectorAll('input[name="or-variety"]:checked')].map(x=>x.value);n.products=[0,1,2,3,4].map(i=>({name:$('or-name'+i).value.trim(),mix:$('or-mix'+i).value.trim(),qty:$('or-qty'+i).value.trim()}));
+ window.rememberValues?.(n);if(!store([n,...load().filter(x=>x.id!==n.id)]))return null;show({name:'detail',order:n});return n;
+}
+const newOrder=()=>show({name:'edit',order:{id:'o'+Date.now(),date:today(),variety:[],products:[]}});
+// Para PDF y envío: usa la orden abierta, guardándola antes si se está editando.
+const currentOrder=()=>view.name==='edit'?saveOrder():view.name==='detail'?view.order:(alert(t('Abre una orden primero.','Open an order first.')),null);
+function exportBackup(){const url=URL.createObjectURL(new Blob([JSON.stringify({app:'Verger Thompson',type:'orders-backup',orders:load()})],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='Verger-Ordenes-respaldo-'+today()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+$('importFile').onchange=()=>{const f=$('importFile').files[0];if(!f)return;const r=new FileReader();r.onload=()=>{$('importFile').value='';try{const d=JSON.parse(r.result);if(d.type!=='orders-backup')throw 0;const map=new Map(load().map(o=>[o.id,o]));d.orders.forEach(x=>{if(x&&x.id&&x.orchard)map.set(String(x.id),clean(x))});if(store([...map.values()])){show({name:'list'});alert(t('Respaldo importado.','Backup imported.'))}}catch(e){alert(t('No es un respaldo de órdenes válido.','This is not a valid orders backup.'))}};r.readAsText(f)};
+const MENU={new:['＋ Nueva orden','＋ New order',newOrder],save:['Guardar orden','Save order',()=>view.name==='edit'?saveOrder():alert(t('No hay cambios por guardar.','There are no changes to save.'))],history:['Historial de órdenes','Order history',()=>show({name:'list'})],pdf:['Exportar a PDF','Export to PDF',()=>{if(currentOrder())window.print()}],send:['Enviar orden','Send order',()=>{const o=currentOrder();if(o)send(o)}],export:['Exportar todas (respaldo)','Export all (backup)',exportBackup],import:['Importar respaldo','Import backup',()=>$('importFile').click()],install:['Instalar app','Install app',()=>alert(t('En iPhone: abre esta página en Safari, toca Compartir y elige “Agregar a inicio”.','On iPhone: open this page in Safari, tap Share and choose “Add to Home Screen”.'))]};
+const closeMenu=()=>{$('menuPop').classList.remove('open');$('menuToggle').setAttribute('aria-expanded','false')};
+$('menuToggle').onclick=()=>$('menuToggle').setAttribute('aria-expanded',$('menuPop').classList.toggle('open'));
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{const a=b.dataset.action;if(view.name==='edit'&&['new','history','import'].includes(a)&&!confirm(t('Se perderán los cambios sin guardar. ¿Continuar?','Unsaved changes will be lost. Continue?'))){closeMenu();return}closeMenu();MENU[a][2]()});
 function render(){
- document.documentElement.lang=appLanguage;$('langToggle').textContent=t('EN English','ES Español');$('status').textContent=t('Órdenes de fumigación','Spray orders');
+ document.documentElement.lang=appLanguage;$('langToggle').textContent=t('EN English','ES Español');$('status').textContent=t('Órdenes de fumigación','Spray orders');$('menuToggle').textContent=t('☰ Menú','☰ Menu');document.querySelectorAll('[data-action]').forEach(b=>b.textContent=t(MENU[b.dataset.action][0],MENU[b.dataset.action][1]));
  if(view.name==='edit'){
   const o=view.order;
   panel.innerHTML='<h2>'+t('Elaborar orden','Create order')+'</h2><div class="grid">'+FIELDS.map(([k,es,en,type])=>'<label class="field'+(type==='area'?' full':'')+'">'+t(es,en)+(type==='area'?'<textarea id="or-'+k+'">'+esc(o[k])+'</textarea>':'<input id="or-'+k+'" type="'+(type||'text')+'" value="'+esc(o[k])+'">')+'</label>').join('')+'</div><div class="field" style="margin-top:12px">'+t('Variedades','Varieties')+'<div class="checks">'+VARS.map(v=>'<label><input type="checkbox" name="or-variety" value="'+v+'"'+((o.variety||[]).includes(v)?' checked':'')+'> '+v+'</label>').join('')+'</div></div>'+[0,1,2,3,4].map(i=>{const p=(o.products||[])[i]||{};return '<h2 style="margin:16px 0 8px">'+t('Producto ','Product ')+(i+1)+'</h2><div class="grid">'+[['name','Nombre','Name'],['mix','Mezcla en tanque','Tank mix'],['qty','Cantidad por hectárea','Quantity per hectare']].map(([k,es,en])=>'<label class="field">'+t(es,en)+'<input id="or-'+k+i+'" value="'+esc(p[k])+'"></label>').join('')+'</div>'}).join('');
-  bar(button(t('Guardar orden','Save order'),()=>{const n={id:o.id};FIELDS.forEach(([k])=>n[k]=$('or-'+k).value.trim());if(!n.orchard){alert(t('Escribe el nombre de la huerta.','Enter the orchard name.'));$('or-orchard').focus();return}n.variety=[...document.querySelectorAll('input[name="or-variety"]:checked')].map(x=>x.value);n.products=[0,1,2,3,4].map(i=>({name:$('or-name'+i).value.trim(),mix:$('or-mix'+i).value.trim(),qty:$('or-qty'+i).value.trim()}));window.rememberValues?.(n);if(store([n,...load().filter(x=>x.id!==n.id)]))show({name:'detail',order:n})}),back());
+  bar(button(t('Guardar orden','Save order'),saveOrder),back());
  }else if(view.name==='detail'){const o=view.order;panel.innerHTML=detail(o);
-  bar(button(t('Enviar orden','Send order'),()=>send(o)));
+  bar(button(t('Enviar por WhatsApp','Send by WhatsApp'),()=>whatsapp(o)),button(t('Compartir','Share'),()=>send(o),true));
   bar(button(t('Editar','Edit'),()=>show({name:'edit',order:o}),true),button(t('Duplicar','Duplicate'),()=>show({name:'edit',order:{...o,id:'o'+Date.now(),date:today()}}),true),button(t('Borrar','Delete'),()=>{if(confirm(t('¿Borrar esta orden?','Delete this order?'))){store(load().filter(x=>x.id!==o.id));show({name:'list'})}},true),back());
- }else{panel.innerHTML='<h2>'+t('Órdenes de fumigación','Spray orders')+'</h2>';bar(button(t('＋ Elaborar orden','＋ Create order'),()=>show({name:'edit',order:{id:'o'+Date.now(),date:today(),variety:[],products:[]}})));listOrders()}
+ }else{panel.innerHTML='<h2>'+t('Órdenes de fumigación','Spray orders')+'</h2>';bar(button(t('＋ Elaborar orden','＋ Create order'),newOrder));listOrders()}
 }
 $('langToggle').onclick=()=>{if(view.name==='edit'&&!confirm(t('Se perderán los cambios sin guardar. ¿Cambiar idioma?','Unsaved changes will be lost. Change language?')))return;appLanguage=appLanguage==='es'?'en':'es';try{localStorage.setItem('vergerOrdersLanguage',appLanguage)}catch(e){}render()};
 render();
