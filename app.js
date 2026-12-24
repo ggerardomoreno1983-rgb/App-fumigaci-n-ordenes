@@ -19,11 +19,18 @@ function bar(...buttons){const d=document.createElement('div');d.className='acti
 const back=()=>button(t('Volver a órdenes','Back to orders'),()=>show({name:'list'}),true);
 const lines=o=>{const out=[];FIELDS.forEach(([k,es,en])=>{if(o[k])out.push([t(es,en),o[k]])});if(o.variety.length)out.push([t('Variedades','Varieties'),o.variety.join(', ')]);o.products.forEach((p,i)=>{if(p.name||p.mix||p.qty)out.push([t('Producto ','Product ')+(i+1),[p.name,p.mix&&t('mezcla en tanque: ','tank mix: ')+p.mix,p.qty&&t('por hectárea: ','per hectare: ')+p.qty].filter(Boolean).join(' · ')])});return out};
 const detail=o=>'<h2>'+t('Orden de fumigación','Spray order')+'</h2>'+lines(o).map(([a,b])=>'<p style="margin:0 0 10px;white-space:pre-wrap"><b>'+esc(a)+':</b> '+esc(b)+'</p>').join('');
+let workerFilter=null; // null = todos
 // Historial agrupado por fumigador; en cada grupo, la fecha más reciente primero.
 function listOrders(){const list=load();if(!list.length){panel.insertAdjacentHTML('beforeend','<p class="muted">'+t('Todavía no hay órdenes.','There are no orders yet.')+'</p>');return}
  const groups=new Map();list.forEach(o=>{const name=(o.operator||'').trim().replace(/\s+/g,' '),key=name.toLocaleLowerCase();if(!groups.has(key))groups.set(key,{name,orders:[]});groups.get(key).orders.push(o)});
- [...groups.values()].sort((a,b)=>!a.name-!b.name||a.name.localeCompare(b.name,'es',{sensitivity:'base'})).forEach(g=>{
-  panel.insertAdjacentHTML('beforeend','<h2 style="margin:18px 0 0;padding:9px 10px;border-radius:8px;background:#e5ece7;color:#183b2b">'+esc(g.name||t('Sin fumigador asignado','No applicator assigned'))+' ('+g.orders.length+')</h2>');
+ const sorted=[...groups].sort(([,a],[,b])=>!a.name-!b.name||a.name.localeCompare(b.name,'es',{sensitivity:'base'}));
+ if(workerFilter!==null&&!groups.has(workerFilter))workerFilter=null;
+ const label=document.createElement('label');label.className='field';label.style.marginTop='14px';label.textContent=t('Trabajador asignado','Assigned worker');
+ const select=document.createElement('select');select.id='workerFilter';select.add(new Option(t('Todos','All')+' ('+list.length+')','all'));
+ sorted.forEach(([key,g])=>select.add(new Option((g.name||t('Sin trabajador asignado','No assigned worker'))+' ('+g.orders.length+')','w:'+key,false,key===workerFilter)));
+ select.onchange=()=>{workerFilter=select.value==='all'?null:select.value.slice(2);render()};label.appendChild(select);panel.appendChild(label);
+ sorted.filter(([key])=>workerFilter===null||key===workerFilter).forEach(([,g])=>{
+  panel.insertAdjacentHTML('beforeend','<h2 style="margin:18px 0 0;padding:9px 10px;border-radius:8px;background:#e5ece7;color:#183b2b">'+esc(g.name||t('Sin trabajador asignado','No assigned worker'))+' ('+g.orders.length+')</h2>');
   g.orders.sort((a,b)=>(b.date||'').localeCompare(a.date||'')).forEach(o=>{const d=document.createElement('div');d.className='report';d.innerHTML='<div><strong>'+esc(o.orchard)+'</strong><small>'+esc(o.date)+(o.block?' · '+t('Bloque: ','Block: ')+esc(o.block):'')+'</small></div>';const a=document.createElement('div');a.className='report-actions';a.appendChild(button(t('Abrir','Open'),()=>show({name:'detail',order:o})));d.appendChild(a);panel.appendChild(d)});
  });
 }
