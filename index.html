@@ -80,10 +80,11 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 }
 body.lang-en .appform-heading:after{content:""}
 </style>
+<style>@media print{#ordersPanel .actions{display:none!important}}</style>
 </head>
 <body>
 <header><h1><img class="brand-icon" src="verge-logo.png" alt="Logotipo Verger Thompson">VERGER THOMPSON</h1><span id="status"></span></header>
-<nav><button id="langToggle" class="lang-btn"></button></nav>
+<nav class="no-print"><div class="menu-wrap"><button id="menuToggle" aria-expanded="false"></button><div id="menuPop" class="menu-pop"><button data-action="new"></button><button data-action="save"></button><button data-action="history"></button><button data-action="pdf"></button><button data-action="send"></button><button data-action="export"></button><button data-action="import"></button><button data-action="install"></button></div></div><button id="langToggle" class="lang-btn"></button><input id="importFile" type="file" class="hidden"></nav>
 <main><section id="ordersPanel" class="panel"></section></main>
 <script src="app.js"></script>
 <script src="suggest.js"></script>
